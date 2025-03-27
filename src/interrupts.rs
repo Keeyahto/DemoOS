@@ -1,3 +1,4 @@
+use core::sync::atomic::{AtomicBool, Ordering};
 use lazy_static::lazy_static;
 use x86_64::structures::idt::{InterruptDescriptorTable, InterruptStackFrame, PageFaultErrorCode};
 use crate::{gdt, println, print, hlt_loop};
@@ -61,10 +62,17 @@ extern "x86-interrupt" fn double_fault_handler(
 {
     panic!("EXCEPTION: DOUBLE FAULT\n{:#?}", stack_frame);
 }
+
+pub static TIME_SLICE_EXPIRED: AtomicBool = AtomicBool::new(false);
+
 extern "x86-interrupt" fn timer_interrupt_handler(
     _stack_frame: InterruptStackFrame)
 {
+    // по-прежнему печатаем точку, чтобы не терять функционал
     print!(".");
+
+    // скажем планировщику, что пора "форсировать" переключение
+    TIME_SLICE_EXPIRED.store(true, Ordering::SeqCst);
 
     unsafe {
         PICS.lock()

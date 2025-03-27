@@ -1,10 +1,11 @@
 use super::{Task, TaskId};
 use alloc::{collections::BTreeMap, sync::Arc};
 use alloc::task::Wake;
+use core::sync::atomic::Ordering;
 use core::task::Waker;
 use crossbeam_queue::ArrayQueue;
 use core::task::{Context, Poll};
-
+use crate::interrupts::TIME_SLICE_EXPIRED;
 
 struct TaskWaker {
     task_id: TaskId,
@@ -57,7 +58,7 @@ impl Executor {
         self.task_queue.push(task_id).expect("queue full");
     }
     fn run_ready_tasks(&mut self) {
-        // destructure `self` to avoid borrow checker errors
+        // destructure self, как у вас сейчас
         let Self {
             tasks,
             task_queue,
@@ -69,20 +70,38 @@ impl Executor {
                 Some(task) => task,
                 None => continue, // task no longer exists
             };
+
+            // Получаем/кэшируем waker
             let waker = waker_cache
                 .entry(task_id)
                 .or_insert_with(|| TaskWaker::new(task_id, task_queue.clone()));
             let mut context = Context::from_waker(waker);
+
+            // Сбрасываем флаг; если он был `true`, значит нужно "форсировать" yield
+            let slice_expired = TIME_SLICE_EXPIRED.swap(false, Ordering::SeqCst);
+
+            if slice_expired {
+                // имитируем, что задача вернула Poll::Pending
+                // то есть, просто кладём задачу обратно в очередь и пропускаем poll
+                task_queue.push(task_id).expect("queue full");
+                continue;
+            }
+
+            // Иначе обычный путь
             match task.poll(&mut context) {
                 Poll::Ready(()) => {
-                    // task done -> remove it and its cached waker
+                    // задача завершена
                     tasks.remove(&task_id);
                     waker_cache.remove(&task_id);
                 }
-                Poll::Pending => {}
+                Poll::Pending => {
+                    // задача не готова -> оставляем её "подвешенной",
+                    // но если она сама вызовет waker.wake(), то мы снова положим в очередь
+                }
             }
         }
     }
+
     pub fn run(&mut self) -> ! {
         loop {
             self.run_ready_tasks();
