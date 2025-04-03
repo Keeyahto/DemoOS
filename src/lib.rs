@@ -17,6 +17,9 @@ pub mod gdt;
 pub mod memory;
 pub mod allocator;
 pub mod task;
+pub mod menu;
+pub mod demo_tasks;
+
 #[cfg(test)]
 use bootloader::{entry_point, BootInfo};
 

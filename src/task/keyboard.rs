@@ -5,13 +5,42 @@ use core::{pin::Pin, task::{Poll, Context}};
 use futures_util::stream::Stream;
 use futures_util::task::AtomicWaker;
 use futures_util::stream::StreamExt;
+use lazy_static::lazy_static;
 use pc_keyboard::{layouts, DecodedKey, HandleControl, Keyboard, ScancodeSet1};
-use crate::print;
+use spin::Mutex;
+use crate::menu::handle_char;
+use crate::{menu, print};
 
 use crate::println;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppState {
+    MainMenu,
+    Demo1,
+    Demo2,
+    // etc...
+}
+
+lazy_static! {
+    // Или OnceCell<Mutex<AppState>>, как удобнее
+    static ref CURRENT_STATE: Mutex<AppState> = Mutex::new(AppState::MainMenu);
+}
+
+
+pub fn set_state(new_state: AppState) {
+    let mut state = CURRENT_STATE.lock();
+    *state = new_state;
+}
+pub fn get_state() -> AppState {
+    let state = CURRENT_STATE.lock();
+    *state
+}
+
+
 static WAKER: AtomicWaker = AtomicWaker::new();
 static SCANCODE_QUEUE: OnceCell<ArrayQueue<u8>> = OnceCell::uninit();
+
+
 
 /// Called by the keyboard interrupt handler
 ///
@@ -28,17 +57,25 @@ pub(crate) fn add_scancode(scancode: u8) {
     }
 }
 
-pub async fn print_keypresses() {
+pub async fn keyboard_task() {
     let mut scancodes = ScancodeStream::new();
-    let mut keyboard = Keyboard::new(ScancodeSet1::new(),
-                                     layouts::Us104Key, HandleControl::Ignore);
+    let mut keyboard = Keyboard::new(
+        ScancodeSet1::new(),
+        layouts::Us104Key,
+        HandleControl::Ignore
+    );
 
     while let Some(scancode) = scancodes.next().await {
         if let Ok(Some(key_event)) = keyboard.add_byte(scancode) {
             if let Some(key) = keyboard.process_keyevent(key_event) {
                 match key {
-                    DecodedKey::Unicode(character) => print!("{}", character),
-                    DecodedKey::RawKey(key) => print!("{:?}", key),
+                    DecodedKey::Unicode(ch) => {
+                        // Вместо прямого print – вызываем логику меню
+                        menu::handle_char(ch);
+                    }
+                    DecodedKey::RawKey(k) => {
+                        // Если хотите, можете тут тоже что-то обрабатывать
+                    }
                 }
             }
         }

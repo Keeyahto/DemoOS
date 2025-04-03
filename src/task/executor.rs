@@ -58,6 +58,14 @@ impl Executor {
         }
         self.task_queue.push(task_id).expect("queue full");
     }
+
+    pub fn despawn(&mut self, id: TaskId) {
+        self.tasks.remove(&id);
+        self.waker_cache.remove(&id);
+        // Если задача была в task_queue, то она выйдет при pop(), ведь
+        // при отсутствии в self.tasks get_mut() вернёт None.
+    }
+
     fn run_ready_tasks(&mut self) {
         // destructure self, как у вас сейчас
         let Self {

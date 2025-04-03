@@ -11,7 +11,7 @@ pub mod simple_executor;
 pub mod executor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct TaskId(u64);
+pub struct TaskId(u64);
 
 
 impl TaskId {
@@ -37,6 +37,9 @@ impl Task {
             id: TaskId::new(), // new
             future: Box::pin(future),
         }
+    }
+    pub fn id(&self) -> TaskId {
+        self.id
     }
 
     fn poll(&mut self, context: &mut Context) -> Poll<()> {
